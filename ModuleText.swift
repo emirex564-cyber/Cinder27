@@ -567,5 +567,14 @@ enum ModuleText {
             notes: """
             The module prints both paths side by side: the supported API's answer and the raw dynamic-store dictionary. The simulator usually has no en0/AirPort entry (the Mac side runs on utun); a real device on Wi-Fi supplies SSID and ARP. An absent key is still a valid result — it means the platform converged the surface.
             """),
+
+        "security.certificate-baseline": Row(
+            title: "Security.framework certificate-trust baseline (not an exploit)",
+            summary: """
+            Uses a bundled local test certificate chain with public SecTrust APIs. The system's default anchors should reject the chain; the same chain should be accepted only when the test root is explicitly supplied to that individual SecTrust object. Network fetching is disabled. The test does not access the network, change the system keychain, or modify global trust settings. This checks baseline trust-engine behavior only: it does not reproduce CVE-2026-112652 and does not demonstrate a CoreTrust / AMFI code-signing bypass.
+            """,
+            notes: """
+            Expected result: systemAnchors=REJECT and testAnchor=ACCEPT. Both evaluations record creation status, network-fetch status, trust result, and error text. This baseline may behave identically on patched and unpatched builds; it cannot establish whether the CVE is present and must not be presented as evidence of TrollStore compatibility.
+            """),
     ]
 }

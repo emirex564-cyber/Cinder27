@@ -2,13 +2,13 @@ import SwiftUI
 
 // MARK: - Launch gate
 //
-// The tool is only meaningful below 27.2: every primitive here demonstrates a check Apple
-// added in 27.2. On 27.2+ nothing fires, so the honest behaviour is to say so and stop —
-// not to show a workbench full of buttons that can only fail.
+// The legacy exploit workbench is meaningful only below 27.2. On 27.2+ it stays hidden;
+// a separate diagnostics-only screen exposes the offline Security.framework baseline.
 
 enum VersionGate {
     enum Result {
         case supported(major: Int, minor: Int, patch: Int, build: String)
+        case diagnosticsOnly(major: Int, minor: Int, patch: Int, build: String)
         case unsupported(major: Int, minor: Int, patch: Int, build: String)
     }
 
@@ -21,6 +21,15 @@ enum VersionGate {
     static func evaluate() -> Result {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         let build = sysctlString("kern.osversion") ?? "—"
+
+        // On 27.2 and later, do not expose the legacy exploit workbench. A separate
+        // diagnostics-only screen is allowed so the read-only Security.framework
+        // baseline can be collected without enabling any of the old CVE modules.
+        if v.majorVersion > 27 || (v.majorVersion == 27 && v.minorVersion >= 2) {
+            return .diagnosticsOnly(major: v.majorVersion, minor: v.minorVersion,
+                                    patch: v.patchVersion, build: build)
+        }
+
         // Supported window: 17.0 through 27.1.
         //
         // The lower bound is the app's own deployment target — below 17.0 the binary will
@@ -60,6 +69,7 @@ struct GateView: View {
     enum Phase {
         case checking
         case supported(major: Int, minor: Int, patch: Int, build: String)
+        case diagnosticsOnly(major: Int, minor: Int, patch: Int, build: String)
         case unsupported(major: Int, minor: Int, patch: Int, build: String)
     }
 
@@ -67,13 +77,20 @@ struct GateView: View {
         ZStack {
             T.bg.ignoresSafeArea()
 
-            if entered, case let .supported(major, minor, patch, build) = phase {
-                RootView()
-                    .environment(\.gateInfo, GateInfo(major: major, minor: minor, patch: patch, build: build))
-                    .transition(.opacity)
+            if entered {
+                switch phase {
+                case let .supported(major, minor, patch, build):
+                    RootView()
+                        .environment(\.gateInfo, GateInfo(major: major, minor: minor, patch: patch, build: build))
+                        .transition(.opacity)
+                case let .diagnosticsOnly(_, _, _, build):
+                    SecurityDiagnosticsOnlyView(build: build) { entered = false }
+                        .transition(.opacity)
+                case .checking, .unsupported:
+                    content.transition(.opacity)
+                }
             } else {
-                content
-                    .transition(.opacity)
+                content.transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: entered)
@@ -81,9 +98,13 @@ struct GateView: View {
         .onChange(of: phaseText) { _, _ in
             // Headless harness: CINDER27_AUTOENTER=1 walks through the gate so tab
             // screenshots and autoruns do not need a tap.
-            if ProcessInfo.processInfo.environment["CINDER27_AUTOENTER"] == "1",
-               case .supported = phase, !entered {
-                entered = true
+            if ProcessInfo.processInfo.environment["CINDER27_AUTOENTER"] == "1", !entered {
+                switch phase {
+                case .supported, .diagnosticsOnly:
+                    entered = true
+                case .checking, .unsupported:
+                    break
+                }
             }
         }
     }
@@ -135,6 +156,32 @@ struct GateView: View {
                 }
                 .padding(.horizontal, 24)
 
+            case let .diagnosticsOnly(major, minor, patch, build):
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(T.info)
+                            Text(t("gate.diagnosticsOnly.title"))
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .foregroundColor(T.info)
+                        }
+                        KeyValueRow(key: t("gate.detected"), value: VersionGate.versionString(major: major, minor: minor, patch: patch))
+                        KeyValueRow(key: t("gate.build"), value: build)
+                        Text(t("gate.diagnosticsOnly.body"))
+                            .font(T.body)
+                            .foregroundColor(.white.opacity(0.62))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 24)
+
+                RunButton(title: t("gate.diagnosticsOnly.enter"), systemImage: "checkmark.shield", tint: T.info) {
+                    entered = true
+                }
+                .padding(.horizontal, 24)
+
             case let .unsupported(major, minor, patch, build):
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
@@ -177,6 +224,7 @@ struct GateView: View {
         switch phase {
         case .checking: return "checking"
         case let .supported(m, n, p, _): return "ok-\(m).\(n).\(p)"
+        case let .diagnosticsOnly(m, n, p, _): return "diag-\(m).\(n).\(p)"
         case let .unsupported(m, n, p, _): return "no-\(m).\(n).\(p)"
         }
     }
@@ -187,6 +235,8 @@ struct GateView: View {
             switch VersionGate.evaluate() {
             case let .supported(major, minor, patch, build):
                 phase = .supported(major: major, minor: minor, patch: patch, build: build)
+            case let .diagnosticsOnly(major, minor, patch, build):
+                phase = .diagnosticsOnly(major: major, minor: minor, patch: patch, build: build)
             case let .unsupported(major, minor, patch, build):
                 phase = .unsupported(major: major, minor: minor, patch: patch, build: build)
             }
@@ -212,5 +262,84 @@ extension EnvironmentValues {
     var gateInfo: GateInfo {
         get { self[GateInfoKey.self] }
         set { self[GateInfoKey.self] = newValue }
+    }
+}
+
+
+// MARK: - Patched-build diagnostics-only screen
+
+/// iOS 27.2+ can access only this read-only trust baseline. The legacy exploit
+/// workbench remains behind the 17.0–27.1 version gate.
+struct SecurityDiagnosticsOnlyView: View {
+    @EnvironmentObject private var engine: LabEngine
+    let build: String
+    let onBack: () -> Void
+
+    private let moduleID = "security.certificate-baseline"
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Card {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionLabel(text: "Security.framework")
+                            Text(t("security.diag.scope"))
+                                .font(T.body)
+                                .foregroundColor(.white.opacity(0.72))
+                                .fixedSize(horizontal: false, vertical: true)
+                            KeyValueRow(key: t("gate.build"), value: build)
+                            KeyValueRow(key: t("security.diag.hardware"),
+                                        value: DeviceModel.current().machine)
+                        }
+                    }
+
+                    if let outcome = engine.outcome(for: moduleID) {
+                        Card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                SectionLabel(text: t("security.diag.result"))
+                                Text(outcome.headline)
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .foregroundColor(outcome.failed ? T.bad : T.good)
+                                Text(outcome.detail)
+                                    .font(T.monoSm)
+                                    .foregroundColor(.white.opacity(0.68))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                ForEach(Array(outcome.evidence.enumerated()), id: \.offset) { _, line in
+                                    Text("· \(line)")
+                                        .font(T.monoSm)
+                                        .foregroundColor(.white.opacity(0.42))
+                                }
+                            }
+                        }
+                    }
+
+                    RunButton(
+                        title: engine.running.contains(moduleID) ? t("security.diag.running") : t("security.diag.run"),
+                        systemImage: "checkmark.shield.fill",
+                        tint: T.info,
+                        disabled: engine.running.contains(moduleID)
+                    ) {
+                        if let module = Catalog.byID[moduleID] {
+                            engine.run(module)
+                        }
+                    }
+
+                    Text(t("security.diag.warning"))
+                        .font(T.tiny)
+                        .foregroundColor(.white.opacity(0.34))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationTitle(t("security.diag.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(t("security.diag.back"), action: onBack).tint(T.info)
+                }
+            }
+        }
     }
 }

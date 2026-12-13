@@ -4,7 +4,7 @@ import ImageIO
 
 enum Catalog {
 
-    static let all: [ExploitModule] = coreGraphics + imageIO + imageIO2 + archive + archive2 + coreMedia + crossSandbox + kernel + audio + audio2 + video + fonts + font2 + kext + userspace + tooling + probes + arrivals
+    static let all: [ExploitModule] = coreGraphics + imageIO + imageIO2 + archive + archive2 + coreMedia + crossSandbox + kernel + audio + audio2 + video + fonts + font2 + kext + userspace + tooling + probes + arrivals + security
 
     /// Modules that pin a fix Apple shipped in 27.2 (i.e. carry a CVE number). Computed,
     /// never hardcoded — the overview subtitle reads it, so it cannot go stale.
@@ -637,6 +637,33 @@ enum Catalog {
             }),
     ]
 
+    // MARK: - Security.framework
+
+    /// Safe trust-engine baseline only. This is not a CVE reproducer and does not
+    /// alter the device-wide trust store, install profiles, or change code-signing policy.
+    static let security: [ExploitModule] = [
+        ExploitModule(
+            id: "security.certificate-baseline",
+            titleZh: "Security.framework 证书信任基线（非漏洞利用）",
+            cve: "CVE-2026-112652",
+            component: "Security.framework · SecTrustEvaluateWithError",
+            primitive: .probe,
+            reach: .inProcess,
+            tier: 3,
+            summaryZh: "使用内置的本地测试证书链调用公开 SecTrust API：系统默认信任锚应拒绝该链；仅对当前 SecTrust 对象显式设置测试根证书后应接受。关闭网络取证，整个测试不访问网络、不修改系统钥匙串或全局信任设置。该结果只验证信任引擎基线，不复现 CVE，也不代表 CoreTrust / AMFI 代码签名绕过。",
+            notesZh: "预期结果为 systemAnchors=REJECT、testAnchor=ACCEPT。两项结果都必须记录创建状态、网络取证状态、信任结果码和错误文本。此基线在已修复和未修复系统上都可能相同；不能据此判断 CVE 是否存在，更不能宣称 TrollStore 兼容。",
+            run: { ctx in
+                ctx.arm("security.certificate-baseline", "evaluate local test chain")
+                let report = SecurityFrameworkDiagnostics.run()
+                ctx.disarm("security.certificate-baseline", report.passed ? "baseline matched" : "unexpected baseline result")
+                return ModuleOutcome(
+                    headline: report.passed ? tl("信任基线符合预期") : tl("信任基线结果异常"),
+                    detail: report.lines.joined(separator: "\n"),
+                    evidence: report.evidence
+                )
+            }),
+    ]
+
     // MARK: - Probes
 
     static let probes: [ExploitModule] = [
@@ -734,6 +761,7 @@ extension Catalog {
             ("kext / IOKit", kext),
             (tl("应用与系统进程"), userspace),
             (tl("工具链自检"), tooling),
+            ("Security.framework", security),
             (tl("可达性探测"), probes),
         ]
     }
