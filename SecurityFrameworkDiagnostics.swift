@@ -26,6 +26,8 @@ enum SecurityFrameworkDiagnostics {
         let resultStatus: OSStatus?
         let trustResult: SecTrustResultType?
         let errorDescription: String?
+        let errorDomain: String?
+        let errorCode: Int?
     }
 
     private static let hostname = "cinder27.invalid"
@@ -34,10 +36,10 @@ enum SecurityFrameworkDiagnostics {
     // Root validity: 2020-01-01 through 2040-01-01.
     // Leaf validity: 2020-01-01 through 2035-01-01.
     private static let rootDERBase64 =
-        "MIIDfDCCAmSgAwIBAgICEAAwDQYJKoZIhvcNAQELBQAwTTEmMCQGA1UEAwwdQ2luZGVyMjcgTG9jYWwgVGVzdCBSb290IDIwMjYxIzAhBgNVBAoMGkNpbmRlcjI3IFNlY3VyaXR5IFJlc2VhcmNoMB4XDTIwMDEwMTAwMDAwMFoXDTQwMDEwMTAwMDAwMFowTTEmMCQGA1UEAwwdQ2luZGVyMjcgTG9jYWwgVGVzdCBSb290IDIwMjYxIzAhBgNVBAoMGkNpbmRlcjI3IFNlY3VyaXR5IFJlc2VhcmNoMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwsQmwKKd3Qh9f5leGasjTOLOctRd0G77WeyHtEttnIPuorX6MNx1bpv5tP82ew7j8tAcKU7OrGlXj+8X1EjaHPq0Z1ZheN0OLKUMbw04JG3j7Lh3qp87L1uk2IIczUU0VfZk/1A2/YCPome6PNcAVHABP/NPo6wkY4z1Bs2NfilaxrJFNG8yxe+zU0/vqyq3Joxm2Pjk8dR5WuMxXKLepGHshnO2s5+AXDVp+u8qtfaDSAztkfaK4jI3xkyW6Tc4VXNZaS9JduYRO1i9gDtNuM8S+tK+TeoYcVf+FRZa+izAy1GpjSk8sSgKL8EhKLxuyktqUcmSw/XLlhLUJihGOwIDAQABo2YwZDAdBgNVHQ4EFgQUvxx/ANiCs1mMv+v4o1Z4SqKzZ2UwHwYDVR0jBBgwFoAUvxx/ANiCs1mMv+v4o1Z4SqKzZ2UwEgYDVR0TAQH/BAgwBgEB/wIBATAOBgNVHQ8BAf8EBAMCAQYwDQYJKoZIhvcNAQELBQADggEBAAYfin1fFnCFv4D9zCVvg7MbrtgGE9RrqbJTjMKrgqFTa/vQcXN8RWhPKi2hqpZJHy+gnGEGvsf3AQdPW7BOYz1MvDioQDV6FgDLoa2E/FB6PlYl8ZZhdGI+20s/16vt/OI50yrBu1Zz32OS0o3X70XrQzj3TjVvHVbU8cODYPb1IUNGHPzPX+pBR1hetj/gRaLhdRNyw0kgQXTjAX/irFvaEF+7h/eIi5UFKmO++6l1Gl5/1yEsFljfV847crhAKsCyc6qNlmo2ubV/QL4ICK4B7AoMASGxdCtVmg+pf/pRR9EOzcpr3nR85Pqw/yr9NmL43rX/wSmD5e+UMvk5RxU="
+        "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"
 
     private static let leafDERBase64 =
-        "MIIDqjCCApKgAwIBAgICEAEwDQYJKoZIhvcNAQELBQAwTTEmMCQGA1UEAwwdQ2luZGVyMjcgTG9jYWwgVGVzdCBSb290IDIwMjYxIzAhBgNVBAoMGkNpbmRlcjI3IFNlY3VyaXR5IFJlc2VhcmNoMB4XDTIwMDEwMTAwMDAwMFoXDTM1MDEwMTAwMDAwMFowTTEZMBcGA1UEAwwQY2luZGVyMjcuaW52YWxpZDEwMC4GA1UECgwnQ2luZGVyMjcgU2VjdXJpdHkgUmVzZWFyY2ggVGVzdCBGaXh0dXJlMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl0qMFJQfSrHVDuid/yx82A/ue6tmFvuxVrQhdxpMPR1MKcg1KaNxtPYuDQsKEsZke4+XfJJdIudWyvzZgW28tSaCSJLmGQzwydCUdrmzvT+HOJChTraipLrAziVNk1acib2laruH06Yj5aOzGx1iEjvSPtw2z10jg3Xts2KnNMKySfb2srP5uT3juKuhLJ1ZH8gifcgmFzT/aepPuBJN1/rl3ANTFzkGI53Iayr7bbqnCZc2a7/OBq+obpYFZ3UjfdK+Jkboenrb/NrsnyFrwIwQqkG3jO2SxRa0ZVWbFKCxtZJryppvCbPcShg6k7vgev5P9h2B6bFV7qu7/Qb0XQIDAQABo4GTMIGQMB0GA1UdDgQWBBSIHbXOTXRxCy5zVsLHbfg6F4lJSDAfBgNVHSMEGDAWgBS/HH8A2IKzWYy/6/ijVnhKorNnZTAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAbBgNVHREEFDASghBjaW5kZXIyNy5pbnZhbGlkMA0GCSqGSIb3DQEBCwUAA4IBAQCA96joV9pnWduS/EWIi1sx9MJ9TlQIZp3Ed0A5PWLndK6e9pyXCXFShjYKMWoFxaZ2DJHFbFjpXzO7nQWpS//nwKZf3IIgGZrfwm05mWM+PHcXKaecpryRjaLVn016hVlwJSxFeF9/F9n9jE1jLOKqFpGeJVUu0SRAJ8FD2jL6A64/Hr0cg9d5J+unMP1GVUHlqw9XH1zavw18KYglFr+MQXYsdBRQdOKWsXdHHcmF1+oPjWXvHfeKlzyx+fR3A7nIZZCKw3JncxXZcgy1xHIfa4vWCc2ugVgBIGe9dqSuN2TJAY/IuzVKzBElOrB65NMW8MNoxNeJ496i8HAWnGvT"
+        "MIIDqzCCApOgAwIBAgIDJwACMA0GCSqGSIb3DQEBCwUAME0xJjAkBgNVBAMMHUNpbmRlcjI3IExvY2FsIFRlc3QgUm9vdCAyMDI2MSMwIQYDVQQKDBpDaW5kZXIyNyBTZWN1cml0eSBSZXNlYXJjaDAeFw0yMDAxMDEwMDAwMDBaFw0zNTAxMDEwMDAwMDBaME0xGTAXBgNVBAMMEGNpbmRlcjI3LmludmFsaWQxMDAuBgNVBAoMJ0NpbmRlcjI3IFNlY3VyaXR5IFJlc2VhcmNoIFRlc3QgRml4dHVyZTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAKm91yXXLZfSD1JN/7gf+tACrXRCLlKu9XnrNpOugrEK6aCnex/tD2MhqKn8UW/P3G7E6+NHYbVWglWp9KLWkm+R3zpW0JowtFPP7QFHBoiikWICfy32nVA4NZgJbzhMPAa9TFn0zdIpGKVCd4qqwQBgLAMKV8ADwtjYvNE0TDPhU+33HYFYndyZd+XwzzBMkOyxy3FxUx078U6C1HZ4t3mSsXBOzLd9mq/JnHyLyok9o6dw4V0jbacPpoGEF8fo3L7bsnHvcRU+nLgisMsDQrX6DcBbkm3mqEHl97mX8NVRr8QGocpkF/kXf7UxUN9T+uyL8IqOEDugcuGQvgDcBFMCAwEAAaOBkzCBkDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAbBgNVHREEFDASghBjaW5kZXIyNy5pbnZhbGlkMB0GA1UdDgQWBBRKKVvLv2dYDkfUheZbFOEqsHl7WTAfBgNVHSMEGDAWgBStqbohqyCBIRD8FmeBx2AF++p6JTANBgkqhkiG9w0BAQsFAAOCAQEAlQONaUCfKD8xjy6p4WlDzVTHPFjfefg5F82DfkKw+aYD2Fs8XTq2bPocYrhSHEy9uh9frFmT/h7IOXKW2gPL0sLHqIW2dJR4JcyYsW44z/krHk6sUOxpRSHbUK4plRS4Z9K4V8U1UepqXbfHczlyB+tLC6uFKMnKjz+ThsynNJ7nI1ZoKY0nH+i80I4r8YO/3Pm8K9PESrIkdehpZPtcje/EhehXRuUweonPkqh5lv1+z6eh3KUOYSJaw4epHcEgV/2yBo4QU8EZ95+ZraTp861WHPhBF7nUQXC/yWgfdTgqYe54T7fYv0uWnYLF0b9QbWbWACCfK7rfCcwjowpHRw=="
 
     static func run() -> Report {
         let started = Date()
@@ -152,7 +154,9 @@ enum SecurityFrameworkDiagnostics {
                 accepted: nil,
                 resultStatus: nil,
                 trustResult: nil,
-                errorDescription: "SecTrustCreateWithCertificates failed."
+                errorDescription: "SecTrustCreateWithCertificates failed.",
+                errorDomain: nil,
+                errorCode: nil
             )
         }
 
@@ -180,7 +184,9 @@ enum SecurityFrameworkDiagnostics {
             accepted: accepted,
             resultStatus: resultStatus,
             trustResult: trustResult,
-            errorDescription: errorText
+            errorDescription: errorText,
+            errorDomain: evaluationError.map { String(describing: CFErrorGetDomain($0)) },
+            errorCode: evaluationError.map { CFErrorGetCode($0) }
         )
     }
 
@@ -193,7 +199,9 @@ enum SecurityFrameworkDiagnostics {
             "  anchorOnlyStatus=\(value.anchorOnlyStatus.map { String($0) } ?? "not-applicable")",
             "  accepted=\(value.accepted.map { $0 ? "true" : "false" } ?? "not-evaluated")",
             "  resultStatus=\(value.resultStatus.map { String($0) } ?? "not-available")",
-            "  trustResult=\(value.trustResult.map { String($0.rawValue) } ?? "not-available")"
+            "  trustResult=\(value.trustResult.map { String($0.rawValue) } ?? "not-available")",
+            "  evaluationErrorDomain=\(value.errorDomain ?? "none")",
+            "  evaluationErrorCode=\(value.errorCode.map { String($0) } ?? "none")"
         ]
         if let error = value.errorDescription {
             lines.append("  evaluationError=\(error)")
