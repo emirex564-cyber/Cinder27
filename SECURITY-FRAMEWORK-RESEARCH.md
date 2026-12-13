@@ -71,3 +71,15 @@ bash SecurityBaselineDemo/build.sh
 ```
 
 This produces `dist/SecurityFrameworkBaseline-unsigned.ipa`. It is unsigned and must be signed with a valid development certificate and matching provisioning profile before installation. The app itself performs only the offline trust baseline described above.
+
+
+## Trust fixture correction
+
+The first bundled certificate pair was rejected by Apple's trust evaluator with the diagnostic `certificate is not standard compliant`. It must not be used to draw conclusions about CVE-2026-112652.
+
+The fix branch replaces that pair with a freshly generated RSA-2048 test CA and server certificate. The chain uses RFC 5280-style Basic Constraints, Key Usage, Subject Key Identifier, Authority Key Identifier, Extended Key Usage, and Subject Alternative Name extensions. The validity window is fixed to 2020–2040 for the root and 2020–2035 for the leaf, avoiding dependence on the build machine's current time.
+
+Offline validation performed with OpenSSL:
+`openssl verify -CAfile root.pem -purpose sslserver -verify_hostname cinder27.invalid leaf.pem` → `leaf.pem: OK`.
+
+Only public DER certificates are embedded in the app; generated private keys are not included. The app still needs to be rebuilt and run on-device to confirm Apple's Security.framework accepts the corrected fixture. The result remains a trust-API baseline, not a CVE reproducer or a code-signing bypass.
